@@ -1,0 +1,37 @@
+name: Compilar VST3 para Windows
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar
+        run: cmake -S . -B build -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Pruebas de audio
+        shell: pwsh
+        run: |
+          & build\SnoopTests_artefacts\Release\SnoopTests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validar con pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $p = Start-Process pluginval\pluginval.exe -ArgumentList '--strictness-level','8','--skip-gui-tests','--validate','build\SNOOPSERVICES_artefacts\Release\VST3\SNOOPSERVICES.vst3' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Guardar el plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: SNOOPSERVICES-Windows-VST3
+          path: build/SNOOPSERVICES_artefacts/Release/VST3/
