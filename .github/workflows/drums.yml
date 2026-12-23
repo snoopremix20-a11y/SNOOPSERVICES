@@ -1,0 +1,38 @@
+name: Compilar DRUMS (Windows)
+
+on:
+  push:
+    paths: ['drums/**', '.github/workflows/drums.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar
+        run: cmake -S drums -B build -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Pruebas de audio
+        shell: pwsh
+        run: |
+          & build\DrumsTests_artefacts\Release\DrumsTests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validar con pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $p = Start-Process pluginval\pluginval.exe -ArgumentList '--strictness-level','8','--skip-gui-tests','--validate','"build\SnoopDrums_artefacts\Release\VST3\SNOOPSERVICES DRUMS.vst3"' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Guardar el plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: SNOOPSERVICES-DRUMS-Windows-VST3
+          path: build/SnoopDrums_artefacts/Release/VST3/
