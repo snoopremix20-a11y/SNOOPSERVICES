@@ -42,6 +42,7 @@ public:
     std::atomic<float> inputPeak { 0.0f }, outputPeak { 0.0f }, correlation { 1.0f }, clipReduction { 0.0f },
                        momentary { -100.0f }, shortTerm { -100.0f }, integrated { -100.0f };
     std::atomic<bool> resetLoudness { false };
+    std::atomic<int> listen { 0 };   // 0 todo, 1 solo Mid, 2 solo Side (no se guarda ni se exporta)
 
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createLayout();
@@ -54,10 +55,10 @@ private:
     std::atomic<int> pendingLatency { 0 };
 
     master::Stage satStage, clipStage;
-    std::array<master::Svf, 2> satTone, dcIn, baxLow, baxHigh;
+    std::array<master::Svf, 2> satTone, dcIn, baxLow, baxHigh, lowCut, highCut;
     master::Coefs dcCoefs;
     std::array<std::array<master::Svf, 4>, 2> msFilters;
-    master::Widener3 widener;
+    master::Widener widener;
     master::Loudness loudness;
     std::array<std::array<float, 128>, 2> bypassLine {};
     int bypassWrite = 0;
@@ -65,7 +66,7 @@ private:
     juce::AudioBuffer<float> monoScratch;
 
     enum Smoothed { sBypass, sGainOn, sInput, sBalance, sSatOn, sDrive, sSatMix, sSatOut, sMsOn, sBaxOn,
-                    sWidthOn, sLow, sMid, sHigh, sClipOn, sClipDrive, sCeiling, sOutput, numSmoothed };
+                    sLowCut, sHighCut, sWidthOn, sWidth, sSafe, sListenMid, sListenSide, sClipOn, sClipDrive, sCeiling, sOutput, numSmoothed };
     std::array<juce::SmoothedValue<float>, numSmoothed> smoothed;
     float target (int index) const;
 

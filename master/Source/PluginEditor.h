@@ -38,6 +38,13 @@ struct Toggle : public juce::Component
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> attachment;
 };
 
+// Botón con dibujo de auriculares
+struct PhonesButton : public juce::Button
+{
+    PhonesButton() : juce::Button ("auriculares") {}
+    void paintButton (juce::Graphics&, bool highlighted, bool down) override;
+};
+
 class MasterPanel : public juce::Component, private juce::Timer
 {
 public:
@@ -58,6 +65,7 @@ private:
     juce::ComboBox presets;
     juce::Image metal;
     juce::TextButton resetButton { "RESET LUFS" };
+    PhonesButton hearMid, hearSide;
 };
 
 class MasterEditor : public juce::AudioProcessorEditor

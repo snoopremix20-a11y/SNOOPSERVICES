@@ -5,6 +5,8 @@ namespace
 {
 const float baxLowFreqs[]  = { 40.0f, 74.0f, 131.0f, 230.0f, 361.0f };
 const float baxHighFreqs[] = { 1600.0f, 3500.0f, 7100.0f, 12000.0f, 18000.0f };
+const float lowCutFreqs[]  = { 20.0f, 12.0f, 18.0f, 24.0f, 30.0f, 36.0f, 45.0f, 54.0f };      // 0 = OUT
+const float highCutFreqs[] = { 20000.0f, 20000.0f, 18000.0f, 16000.0f, 12600.0f, 11100.0f, 9000.0f, 7500.0f };
 const char* const msNames[] = { "low", "mud", "pres", "air" };
 
 struct Setting { const char* id; float value; };
@@ -14,10 +16,10 @@ const std::vector<Preset>& presetList()
     static const std::vector<Preset> list {
         { "Inicial (transparente)", {} },
         { "Urbano / Trap", { { "gain", -3 }, { "sat_mode", 0 }, { "drive", 30 }, { "m_low", 1 }, { "m_mud", -1.5f },
-                             { "s_air", 1.5f }, { "bax_lf", 1 }, { "bax_low", 1 }, { "bax_high", 1 }, { "w_high", 115 },
+                             { "s_air", 1.5f }, { "bax_lf", 1 }, { "bax_low", 1 }, { "bax_high", 1 }, { "width", 110 },
                              { "cdrive", 5 }, { "os", 1 }, { "ceiling", -1 } } },
         { "Pop brillante", { { "gain", -3 }, { "sat_mode", 3 }, { "drive", 25 }, { "m_mud", -1 }, { "m_pres", 0.5f },
-                             { "s_air", 2 }, { "bax_high", 1.5f }, { "bax_hf", 3 }, { "w_mid", 108 }, { "w_high", 120 },
+                             { "s_air", 2 }, { "bax_high", 1.5f }, { "bax_hf", 3 }, { "width", 115 },
                              { "cdrive", 4 }, { "os", 1 }, { "ceiling", -1 } } },
         { "Calido y pegado", { { "gain", -3 }, { "sat_mode", 1 }, { "drive", 40 }, { "sat_mix", 70 }, { "m_mud", -1 },
                                { "bax_low", 1 }, { "bax_high", -0.5f }, { "cdrive", 3 }, { "curve", 0 }, { "os", 2 },
@@ -66,14 +68,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout MasterProcessor::createLayou
     knob ("bax_low", "Bax graves dB", -4, 4, 0, 0.1f);
     choice ("bax_hf", "Bax agudos Hz", { "1.6k", "3.5k", "7.1k", "12k", "18k" }, 2);
     knob ("bax_high", "Bax agudos dB", -4, 4, 0, 0.1f);
+    choice ("bax_lc", "Low Cut Hz", { "OUT", "12", "18", "24", "30", "36", "45", "54" }, 0);
+    choice ("bax_hc", "Hi Cut", { "OUT", "20k", "18k", "16k", "12.6k", "11.1k", "9k", "7.5k" }, 0);
 
     toggle ("width_on", "Estereo activo", true);
-    knob ("xover1", "Cruce Low-Mid Hz", 60, 500, 120, 1, 160.0f);
-    knob ("xover2", "Cruce Mid-High Hz", 1000, 10000, 3000, 10, 3000.0f);
-    knob ("w_low", "Ancho Low %", 0, 200, 100, 1);
-    knob ("w_mid", "Ancho Mid %", 0, 200, 100, 1);
-    knob ("w_high", "Ancho High %", 0, 200, 100, 1);
-    toggle ("mono_safe", "Mono-Safe graves", true);
+    knob ("width", "Stereo Width %", 0, 200, 100, 1);
+    toggle ("safe_bass", "Safe Bass", true);
+    knob ("safe_freq", "Safe Bass Hz", 20, 500, 120, 1, 120.0f);
 
     toggle ("clip_on", "Clipper activo", true);
     knob ("cdrive", "Clip Drive dB", 0, 18, 0, 0.1f);
@@ -122,9 +123,12 @@ float MasterProcessor::target (int i) const
         case sMsOn:      return value ("ms_on");
         case sBaxOn:     return value ("bax_on");
         case sWidthOn:   return value ("width_on");
-        case sLow:       return value ("mono_safe") > 0.5f ? 0.0f : value ("w_low") * 0.01f;
-        case sMid:       return value ("w_mid") * 0.01f;
-        case sHigh:      return value ("w_high") * 0.01f;
+        case sLowCut:    return value ("bax_lc") > 0.5f ? 1.0f : 0.0f;
+        case sHighCut:   return value ("bax_hc") > 0.5f ? 1.0f : 0.0f;
+        case sWidth:     return value ("width") * 0.01f;
+        case sSafe:      return value ("safe_bass") > 0.5f ? 0.0f : 1.0f;
+        case sListenMid:  return listen.load() == 1 && ! isNonRealtime() ? 1.0f : 0.0f;
+        case sListenSide: return listen.load() == 2 && ! isNonRealtime() ? 1.0f : 0.0f;
         case sClipOn:    return value ("clip_on");
         case sClipDrive: return master::fromDb (value ("cdrive"));
         case sCeiling:   return master::fromDb (value ("ceiling"));
@@ -158,7 +162,7 @@ void MasterProcessor::reset()
     satStage.reset(); clipStage.reset();
     for (size_t c = 0; c < 2; ++c)
     {
-        satTone[c].reset(); dcIn[c].reset(); baxLow[c].reset(); baxHigh[c].reset();
+        satTone[c].reset(); dcIn[c].reset(); baxLow[c].reset(); baxHigh[c].reset(); lowCut[c].reset(); highCut[c].reset();
         for (auto& f : msFilters[c]) f.reset();
         bypassLine[c].fill (0.0f);
     }
@@ -266,21 +270,27 @@ void MasterProcessor::processChunk (float* left, float* right, int n)
         baxLowFreqs[juce::roundToInt (value ("bax_lf"))], 0.5, value ("bax_low"), sr);
     const auto highShelf = master::Coefs::make (master::Shape::highShelf,
         baxHighFreqs[juce::roundToInt (value ("bax_hf"))], 0.5, value ("bax_high"), sr);
-    fill (sBaxOn, a);
+    const auto lowPassOut = master::Coefs::make (master::Shape::highPass,
+        lowCutFreqs[juce::roundToInt (value ("bax_lc"))], 0.707, 0.0, sr);
+    const auto highPassOut = master::Coefs::make (master::Shape::lowPass,
+        highCutFreqs[juce::roundToInt (value ("bax_hc"))], 0.707, 0.0, sr);
+    fill (sBaxOn, a); fill (sLowCut, b); fill (sHighCut, c);
     for (int i = 0; i < n; ++i)
         for (size_t ch = 0; ch < 2; ++ch)
         {
-            const float y = baxHigh[ch].process (highShelf, baxLow[ch].process (lowShelf, io[ch][i]));
+            float y = baxHigh[ch].process (highShelf, baxLow[ch].process (lowShelf, io[ch][i]));
+            y += (lowCut[ch].process (lowPassOut, y) - y) * b[i];
+            y += (highCut[ch].process (highPassOut, y) - y) * c[i];
             io[ch][i] += (y - io[ch][i]) * a[i];
         }
 
-    // ---- 5. Estéreo en 3 bandas ----
-    widener.set (value ("xover1"), value ("xover2"), sr);
-    fill (sWidthOn, a); fill (sLow, b); fill (sMid, c); fill (sHigh, d);
+    // ---- 5. Ancho estéreo y Safe Bass ----
+    widener.set (value ("safe_freq"), sr);
+    fill (sWidthOn, a); fill (sWidth, b); fill (sSafe, c);
     for (int i = 0; i < n; ++i)
     {
         float l = left[i], r = right[i];
-        widener.process (l, r, b[i], c[i], d[i]);
+        widener.process (l, r, b[i], c[i]);
         left[i] += (l - left[i]) * a[i];
         right[i] += (r - right[i]) * a[i];
     }
@@ -301,6 +311,8 @@ void MasterProcessor::processChunk (float* left, float* right, int n)
 
     float bypass[maxChunk];
     fill (sOutput, d); fill (sBypass, bypass);
+    float listenMid[maxChunk], listenSide[maxChunk];
+    fill (sListenMid, listenMid); fill (sListenSide, listenSide);
     float peak = 0.0f;
     const float decay = std::exp (-1.0f / (0.3f * (float) sr));
     for (int i = 0; i < n; ++i)
@@ -322,6 +334,11 @@ void MasterProcessor::processChunk (float* left, float* right, int n)
         corrLR = decay * corrLR + (1.0f - decay) * left[i] * right[i];
         corrLL = decay * corrLL + (1.0f - decay) * left[i] * left[i];
         corrRR = decay * corrRR + (1.0f - decay) * right[i] * right[i];
+
+        // Auriculares del EQ: solo cambia lo que se oye, los medidores siguen midiendo la mezcla
+        const float m = 0.5f * (left[i] + right[i]), s = 0.5f * (left[i] - right[i]);
+        left[i] += (m - left[i]) * listenMid[i] + (s - left[i]) * listenSide[i];
+        right[i] += (m - right[i]) * listenMid[i] + (s - right[i]) * listenSide[i];
     }
     outputPeak = juce::jmax (peak, outputPeak.load() * 0.9f);
     const float power = std::sqrt (corrLL * corrRR);

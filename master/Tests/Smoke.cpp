@@ -66,7 +66,7 @@ int main (int argc, char** argv)
     {
         MasterProcessor p;
         p.setValue ("os", (float) os); p.setValue ("gain", 12); p.setValue ("cdrive", 18);
-        p.setValue ("curve", 1); p.setValue ("ceiling", -1); p.setValue ("w_high", 200);
+        p.setValue ("curve", 1); p.setValue ("ceiling", -1); p.setValue ("width", 200);
         prepare (p, 48000.0);
         bool finite = true;
         const float peak = run (p, 48000.0, 256, 96000, finite, 0.9f, 3500.0, 0.3f);
@@ -128,24 +128,62 @@ int main (int argc, char** argv)
         check (smooth, "las 4 curvas son suaves y no cambian el nivel bajo");
     }
 
-    {   // Estéreo: ancho 100% mantiene el nivel; Mono-Safe quita el Side grave
-        auto sideRms = [] (float wLow, double f)
+    {   // Stereo Width y Safe Bass
+        auto sideRms = [] (float width, float lowGain, double f)
         {
-            master::Widener3 w;
-            w.set (120.0, 3000.0, 48000.0);
+            master::Widener w;
+            w.set (120.0, 48000.0);
             double sum = 0.0;
             for (int i = 0; i < 48000; ++i)
             {
                 float l = (float) std::sin (juce::MathConstants<double>::twoPi * f * i / 48000.0), r = -l;
-                w.process (l, r, wLow, 1.0f, 1.0f);
+                w.process (l, r, width, lowGain);
                 if (i > 24000) sum += 0.25 * (l - r) * (l - r);
             }
             return std::sqrt (sum / 24000.0);
         };
         bool flat = true;
-        for (double f : { 50.0, 120.0, 800.0, 3000.0, 9000.0 }) flat = flat && std::abs (sideRms (1.0f, f) - 0.7071) < 0.01;
-        check (flat, "3 bandas planas con ancho 100%");
-        check (sideRms (0.0f, 40.0) < 0.02 && sideRms (0.0f, 1000.0) > 0.69, "Mono-Safe solo afecta a los graves");
+        for (double f : { 40.0, 120.0, 1000.0, 9000.0 }) flat = flat && std::abs (sideRms (1.0f, 1.0f, f) - 0.7071) < 0.01;
+        check (flat, "width 100% no cambia el nivel");
+        check (sideRms (0.0f, 1.0f, 1000.0) < 1.0e-4 && std::abs (sideRms (2.0f, 1.0f, 1000.0) - 1.414) < 0.02, "width 0% mono y 200% doble");
+        check (sideRms (1.0f, 0.0f, 30.0) < 0.02 && sideRms (1.0f, 0.0f, 1000.0) > 0.69, "Safe Bass solo afecta a los graves");
+    }
+
+    {   // Cortes del Baxandall
+        auto level = [] (const char* id, int step, double f)
+        {
+            MasterProcessor p;
+            for (auto* m : modules) p.setValue (m, juce::String (m) == "bax_on" ? 1.0f : 0.0f);
+            p.setValue (id, (float) step);
+            prepare (p, 48000.0);
+            bool finite = true;
+            return run (p, 48000.0, 512, 48000, finite, 0.5f, f) / 0.5f;
+        };
+        check (level ("bax_hc", 7, 15000.0) < 0.3f && level ("bax_hc", 1, 1000.0) > 0.98f, "Hi Cut recorta agudos y respeta los medios");
+        check (level ("bax_lc", 7, 20.0) < 0.2f && level ("bax_lc", 4, 1000.0) > 0.98f, "Low Cut recorta subgraves");
+        check (level ("bax_hc", 0, 15000.0) > 0.99f, "en OUT no corta nada");
+    }
+
+    {   // Auriculares Mid / Side: no afectan la exportación
+        auto hear = [] (int mode, bool offline)
+        {
+            MasterProcessor p;
+            for (auto* m : modules) p.setValue (m, 0);
+            p.listen = mode;
+            p.setNonRealtime (offline);
+            prepare (p, 48000.0);
+            juce::AudioBuffer<float> buffer (2, 512);
+            juce::MidiBuffer midi;
+            for (int k = 0; k < 4; ++k)
+            {
+                for (int i = 0; i < 512; ++i) { buffer.setSample (0, i, 0.6f); buffer.setSample (1, i, 0.2f); }
+                p.processBlock (buffer, midi);
+            }
+            return std::pair<float, float> (buffer.getSample (0, 511), buffer.getSample (1, 511));
+        };
+        check (std::abs (hear (1, false).first - 0.4f) < 1.0e-4f && std::abs (hear (1, false).second - 0.4f) < 1.0e-4f, "auricular Mid");
+        check (std::abs (hear (2, false).first - 0.2f) < 1.0e-4f && std::abs (hear (2, false).second - 0.2f) < 1.0e-4f, "auricular Side");
+        check (std::abs (hear (2, true).first - 0.6f) < 1.0e-4f, "al exportar se ignoran los auriculares");
     }
 
     {

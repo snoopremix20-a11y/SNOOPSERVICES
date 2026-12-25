@@ -28,8 +28,8 @@ void MasterLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h
     const float radius = (float) juce::jmin (w, h) * 0.5f;
     const float angle = startAngle + pos * (endAngle - startAngle);
     const auto steps = juce::StringArray::fromTokens (s.getProperties()["labels"].toString(), "|", "");
-    const bool numbered = radius >= 44.0f;
-    const float body = radius * (numbered ? 0.64f : 0.76f);
+    const bool numbered = radius >= 36.0f;
+    const float body = numbered ? juce::jmin (radius * 0.62f, radius - 18.5f) : radius * 0.76f;
 
     auto tick = [&] (float prop, const juce::String& text, juce::Colour colour)
     {
@@ -39,7 +39,7 @@ void MasterLook::drawRotarySlider (juce::Graphics& g, int x, int y, int w, int h
         if (text.isEmpty()) return;
         g.setColour (colour);
         g.setFont (bold (10.5f));
-        const auto t = c.getPointOnCircumference (body + 15.0f, a);
+        const auto t = c.getPointOnCircumference (body + 13.0f, a);
         g.drawText (text, juce::Rectangle<float> (34.0f, 11.0f).withCentre (t), juce::Justification::centred, false);
     };
 
@@ -163,6 +163,24 @@ Toggle::Toggle (MasterProcessor& p, const juce::String& id, const char* text)
     attachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (p.state, id, button);
 }
 
+void PhonesButton::paintButton (juce::Graphics& g, bool highlighted, bool down)
+{
+    const bool on = getToggleState();
+    const auto r = getLocalBounds().toFloat().reduced (1.0f);
+    g.setColour (on ? orange : juce::Colour (down || highlighted ? 0xff2a2a2c : 0xff0b0b0c));
+    g.fillRoundedRectangle (r, 4.0f);
+    g.setColour (ink.withAlpha (0.8f));
+    g.drawRoundedRectangle (r, 4.0f, 1.4f);
+    const auto c = r.getCentre();
+    g.setColour (on ? juce::Colours::black : ink);
+    juce::Path band;
+    band.addCentredArc (c.x, c.y + 1.0f, 11.0f, 11.0f, 0.0f, -juce::MathConstants<float>::halfPi,
+                        juce::MathConstants<float>::halfPi, true);
+    g.strokePath (band, juce::PathStrokeType (2.4f));
+    g.fillRoundedRectangle (c.x - 14.0f, c.y - 1.0f, 7.0f, 11.0f, 2.5f);
+    g.fillRoundedRectangle (c.x + 7.0f, c.y - 1.0f, 7.0f, 11.0f, 2.5f);
+}
+
 // ============================ Panel ============================
 Knob& MasterPanel::knob (const juce::String& id, const char* text, juce::Colour cap, juce::Rectangle<int> r)
 {
@@ -251,19 +269,35 @@ MasterPanel::MasterPanel (MasterProcessor& p) : processor (p)
         k.readout.setVisible (false);
         k.resized();
     };
-    knob ("bax_high", "HI SHELF dB", orange, { 6, 416, 142, 142 });
-    stepped ("bax_hf", "HI kHz", "1.6|3.5|7.1|12|18", { 152, 416, 142, 142 });
-    knob ("bax_low", "LOW SHELF dB", orange, { 6, 566, 142, 142 });
-    stepped ("bax_lf", "LOW Hz", "40|74|131|230|361", { 152, 566, 142, 142 });
+    knob ("bax_high", "HI SHELF dB", orange, { 6, 411, 142, 105 });
+    stepped ("bax_hf", "HI kHz", "1.6|3.5|7.1|12|18", { 152, 411, 142, 102 });
+    knob ("bax_low", "LOW SHELF dB", orange, { 6, 514, 142, 105 });
+    stepped ("bax_lf", "LOW Hz", "40|74|131|230|361", { 152, 514, 142, 102 });
+    stepped ("bax_lc", "LOW CUT Hz", "OUT|12|18|24|30|36|45|54", { 6, 617, 142, 102 });
+    stepped ("bax_hc", "HI CUT kHz", "OUT|20|18|16|12.6|11|9|7.5", { 152, 617, 142, 102 });
 
     // 5. Estéreo (x 300..700)
     toggle ("width_on", "ON", { 640, 388, 52, 22 });
-    knob ("w_low", "LOW %", green, { 325, 420, 100, 108 });
-    knob ("w_mid", "MID %", green, { 450, 420, 100, 108 });
-    knob ("w_high", "HIGH %", green, { 575, 420, 100, 108 });
-    knob ("xover1", "CRUCE 1 Hz", grey, { 388, 532, 90, 94 });
-    knob ("xover2", "CRUCE 2 Hz", grey, { 522, 532, 90, 94 });
-    toggle ("mono_safe", "MONO-SAFE GRAVES", { 410, 634, 180, 24 });
+    knob ("width", "STEREO WIDTH %", orange, { 420, 538, 160, 134 });
+    knob ("safe_freq", "SAFE BASS Hz", orange, { 588, 560, 100, 104 });
+    toggle ("safe_bass", "SAFE BASS", { 312, 600, 104, 24 });
+
+    // Auriculares: escuchar solo Mid o solo Side
+    auto setListen = [this] (int mode)
+    {
+        processor.listen = processor.listen.load() == mode ? 0 : mode;
+        hearMid.setToggleState (processor.listen.load() == 1, juce::dontSendNotification);
+        hearSide.setToggleState (processor.listen.load() == 2, juce::dontSendNotification);
+        repaint();
+    };
+    hearMid.onClick = [setListen] { setListen (1); };
+    hearSide.onClick = [setListen] { setListen (2); };
+    hearMid.setBounds (614, 146, 42, 36);
+    hearSide.setBounds (614, 278, 42, 36);
+    addAndMakeVisible (hearMid);
+    addAndMakeVisible (hearSide);
+    hearMid.setToggleState (processor.listen.load() == 1, juce::dontSendNotification);
+    hearSide.setToggleState (processor.listen.load() == 2, juce::dontSendNotification);
 
     // 6. Clipper y salida (x 700..1120)
     toggle ("clip_on", "ON", { 978, 388, 52, 22 });
@@ -278,6 +312,7 @@ MasterPanel::MasterPanel (MasterProcessor& p) : processor (p)
 MasterPanel::~MasterPanel()
 {
     stopTimer();
+    processor.listen = 0;   // al cerrar la ventana vuelve a sonar todo
     setLookAndFeel (nullptr);
 }
 
@@ -285,6 +320,7 @@ void MasterPanel::timerCallback()
 {
     repaint (0, 215, 300, 125);    // medidores
     repaint (300, 660, 400, 60);   // correlación
+    repaint (330, 412, 340, 126);  // abanico de ancho
     repaint (700, 682, 420, 30);   // recorte
     processor.inputPeak = processor.inputPeak.load() * 0.85f;
     processor.outputPeak = processor.outputPeak.load() * 0.85f;
@@ -331,7 +367,7 @@ void MasterPanel::paint (juce::Graphics& g)
     g.drawRect (12, 388, 126, 22, 2);
     g.drawText ("4  BAXANDALL", 12, 388, 126, 22, juce::Justification::centred);
     g.drawRect (312, 388, 176, 22, 2);
-    g.drawText ("5  STEREO 3 BANDAS", 312, 388, 176, 22, juce::Justification::centred);
+    g.drawText ("5  STEREO WIDTH", 312, 388, 176, 22, juce::Justification::centred);
     g.drawRect (712, 388, 110, 22, 2);
     g.drawText ("6  CLIPPER", 712, 388, 110, 22, juce::Justification::centred);
     g.drawText ("MID", 616, 124, 50, 20, juce::Justification::centredLeft);
@@ -373,6 +409,40 @@ void MasterPanel::paint (juce::Graphics& g)
         g.setColour (ink.withAlpha (0.7f));
         g.setFont (bold (10.0f));
         g.drawText (juce::String (labels[i]) + " LUFS", box.withTrimmedTop (42), juce::Justification::centred);
+    }
+
+    // Abanico: muestra cuánto se abre la imagen (0 % = mono, 200 % = máximo)
+    {
+        const juce::Point<float> centre (500.0f, 532.0f);
+        constexpr float radius = 112.0f, half = juce::MathConstants<float>::halfPi;
+        const bool on = processor.value ("width_on") > 0.5f;
+        const float spread = half * (on ? processor.value ("width") : 100.0f) / 200.0f;
+        juce::Path back, fan;
+        back.addPieSegment (juce::Rectangle<float> (radius * 2, radius * 2).withCentre (centre), -half, half, 0.0f);
+        g.setColour (juce::Colours::black.withAlpha (0.75f));
+        g.fillPath (back);
+        fan.addPieSegment (juce::Rectangle<float> (radius * 2, radius * 2).withCentre (centre), -spread, spread, 0.0f);
+        g.setColour (orange.withAlpha (on ? 0.55f : 0.2f));
+        g.fillPath (fan);
+        g.setColour (orange);
+        g.strokePath (fan, juce::PathStrokeType (1.6f));
+        g.setColour (ink.withAlpha (0.35f));
+        g.drawLine ({ centre, centre.getPointOnCircumference (radius, 0.0f) }, 1.0f);
+        for (float a : { -half * 0.5f, half * 0.5f })
+            g.drawLine ({ centre.getPointOnCircumference (radius - 7.0f, a), centre.getPointOnCircumference (radius, a) }, 1.5f);
+        g.setColour (ink);
+        g.setFont (bold (13.0f));
+        g.drawText ("L", 364, 516, 20, 16, juce::Justification::centred);
+        g.drawText ("R", 616, 516, 20, 16, juce::Justification::centred);
+    }
+
+    if (const int mode = processor.listen.load(); mode != 0)
+    {
+        g.setColour (orange);
+        g.fillRect (600, 10, 340, 24);
+        g.setColour (juce::Colours::black);
+        g.setFont (bold (13.0f));
+        g.drawText (mode == 1 ? "ESCUCHANDO SOLO MID" : "ESCUCHANDO SOLO SIDE", 600, 10, 340, 24, juce::Justification::centred);
     }
 
     // Correlación de fase: -1 .. +1

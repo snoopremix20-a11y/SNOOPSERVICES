@@ -138,31 +138,22 @@ struct Split
     }
 };
 
-// Ensanchado en 3 bandas sobre la señal lateral; el centro recibe la misma fase
-struct Widener3
+// Ancho estéreo (0..2) con Safe Bass: bajo la frecuencia de corte el Side se elimina
+struct Widener
 {
-    Split sideLow, sideHigh, lowComp, midLow, midHigh;
-    void set (double f1, double f2, double sr)
+    Split side, mid;
+    void set (double freq, double sr) { side.set (freq, sr); mid.set (freq, sr); }
+    void reset() { side.reset(); mid.reset(); }
+    // lowGain: 1 deja los graves abiertos, 0 los pasa a mono. El centro recibe la misma fase.
+    void process (float& left, float& right, float width, float lowGain)
     {
-        sideLow.set (f1, sr); midLow.set (f1, sr);
-        sideHigh.set (f2, sr); midHigh.set (f2, sr); lowComp.set (f2, sr);
-    }
-    void reset() { sideLow.reset(); sideHigh.reset(); lowComp.reset(); midLow.reset(); midHigh.reset(); }
-    void process (float& left, float& right, float wLow, float wMid, float wHigh)
-    {
-        float m = 0.5f * (left + right);
-        const float s = 0.5f * (left - right);
-        float a, b;
-        midLow.process (m, a, b);  m = a + b;
-        midHigh.process (m, a, b); m = a + b;
-
-        float low, rest, mid, high;
-        sideLow.process (s, low, rest);
-        sideHigh.process (rest, mid, high);
-        lowComp.process (low, a, b); low = a + b;
-        const float side = low * wLow + mid * wMid + high * wHigh;
-        left = m + side;
-        right = m - side;
+        float low, high;
+        mid.process (0.5f * (left + right), low, high);
+        const float m = low + high;
+        side.process (0.5f * (left - right), low, high);
+        const float s = (low * lowGain + high) * width;
+        left = m + s;
+        right = m - s;
     }
 };
 
