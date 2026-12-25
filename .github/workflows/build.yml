@@ -2,7 +2,7 @@ name: Compilar VST3 para Windows
 
 on:
   push:
-    paths-ignore: ['drums/**', '.github/workflows/drums.yml']
+    paths-ignore: ['drums/**', 'master/**', '.github/workflows/drums.yml', '.github/workflows/master.yml']
   workflow_dispatch:
 
 jobs:

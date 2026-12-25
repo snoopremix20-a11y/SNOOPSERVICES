@@ -1,0 +1,38 @@
+name: Compilar MASTER (Windows)
+
+on:
+  push:
+    paths: ['master/**', 'drums/Source/Dsp.h', '.github/workflows/master.yml']
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configurar
+        run: cmake -S master -B build -A x64
+
+      - name: Compilar
+        run: cmake --build build --config Release --parallel
+
+      - name: Pruebas de audio
+        shell: pwsh
+        run: |
+          & build\MasterTests_artefacts\Release\MasterTests.exe
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Validar con pluginval
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip -OutFile pluginval.zip
+          Expand-Archive pluginval.zip -DestinationPath pluginval
+          $p = Start-Process pluginval\pluginval.exe -ArgumentList '--strictness-level','8','--skip-gui-tests','--validate','"build\SnoopMaster_artefacts\Release\VST3\SNOOPSERVICES MASTER.vst3"' -Wait -PassThru -NoNewWindow
+          if ($p.ExitCode -ne 0) { exit 1 }
+
+      - name: Guardar el plugin
+        uses: actions/upload-artifact@v4
+        with:
+          name: SNOOPSERVICES-MASTER-Windows-VST3
+          path: build/SnoopMaster_artefacts/Release/VST3/
